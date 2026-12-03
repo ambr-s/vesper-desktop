@@ -22,7 +22,7 @@ Signed-off-by: amber <amber@flourish.ch>
  .../GroupCallRemoteParticipant.dom.tsx        |  16 +-
  ts/components/IncomingCallBar.dom.tsx         |   4 +-
  ...yCreatedGroupInvitedContactsDialog.dom.tsx |   5 +-
- ts/components/StoryDetailsModal.dom.tsx       |   3 +-
+ ts/components/StoryDetailsModal.dom.tsx       |   5 +-
  ts/components/StoryViewsNRepliesModal.dom.tsx |   6 +-
  ts/components/VesperTitleBar.dom.tsx          |   2 +-
  .../conversation/AboutContactModal.dom.tsx    |   8 +
@@ -52,7 +52,7 @@ Signed-off-by: amber <amber@flourish.ch>
  ts/types/Stories.std.ts                       |   1 +
  ts/util/isVesperAuthor.std.ts                 |   7 +-
  ts/util/vesperDeleteForEveryone.std.ts        |  15 ++
- 45 files changed, 795 insertions(+), 159 deletions(-)
+ 45 files changed, 797 insertions(+), 159 deletions(-)
  create mode 100644 ts/VesperConfig.dom.ts
  create mode 100644 ts/test-node/VesperConfig_test.dom.ts
 
@@ -660,7 +660,7 @@ index 91c00fc6c..2ef000125 100644
    );
  }
 diff --git a/ts/components/StoryDetailsModal.dom.tsx b/ts/components/StoryDetailsModal.dom.tsx
-index 331ef072e..180699f67 100644
+index 331ef072e..2c0fe5577 100644
 --- a/ts/components/StoryDetailsModal.dom.tsx
 +++ b/ts/components/StoryDetailsModal.dom.tsx
 @@ -302,6 +302,7 @@ type ContactItemProps = Readonly<{
@@ -671,12 +671,14 @@ index 331ef072e..180699f67 100644
      | 'profileName'
      | 'title'
    >;
-@@ -338,7 +339,7 @@ function ContactItem(props: ContactItemProps): ReactNode {
+@@ -338,7 +339,9 @@ function ContactItem(props: ContactItemProps): ReactNode {
            title={contact.title}
          />
        }
 -      title={<ContactName title={contact.title} />}
-+      title={<ContactName serviceId={contact.serviceId} title={contact.title} />}
++      title={
++        <ContactName serviceId={contact.serviceId} title={contact.title} />
++      }
        value={value}
      />
    );

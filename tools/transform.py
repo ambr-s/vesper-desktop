@@ -305,6 +305,17 @@ def transform_policy_identity(checkout: Path) -> None:
         source.rename(target)
 
     auth_path = checkout / "ts/util/os/promptOSAuthMain.main.ts"
+    # Signal 8.37 adds a link-device action. The branded ID wraps at 80 columns.
+    if "'link-device'" in auth_path.read_text(encoding="utf-8"):
+        replace_exact(
+            auth_path,
+            "    command = 'pkcheck -u --process $$ --action-id "
+            "systems.amber.vesper.link-device';",
+            "    command =\n"
+            "      'pkcheck -u --process $$ --action-id "
+            "systems.amber.vesper.link-device';",
+            1,
+        )
     replace_exact(
         auth_path,
         "    command = 'pkcheck -u --process $$ --action-id "
