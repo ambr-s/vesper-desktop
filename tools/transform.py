@@ -185,6 +185,13 @@ def transform_strings(checkout: Path) -> None:
     path = checkout / "_locales/en/messages.json"
     messages = read_json(path)
 
+    # Signal 8.37 split the onboarding explanation into rich-text paragraphs.
+    old_key = "icu:KeyTransparencyOnboardingDialog__Description"
+    rich_key = old_key + "-v2"
+    if old_key not in messages and rich_key in messages:
+        manifest.pop(old_key)
+        manifest[rich_key] = messages[rich_key]["messageformat"].replace("Signal", "Vesper")
+
     for key, replacement in manifest.items():
         if key not in messages:
             raise KeyError(f"Missing English localisation key: {key}")
