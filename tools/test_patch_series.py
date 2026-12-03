@@ -66,7 +66,16 @@ class PatchSeriesTest(unittest.TestCase):
         path = self.root / "patches/signal-8.36"
         path.mkdir()
         (path / "0001.patch").write_text("fixture")
-        for tag in ("v8.36.0", "v9.0.0"):
+        for tag in ("v8.36.0", "v8.36.1"):
+            self.assertEqual(series_path(self.root, tag), path)
+
+    def test_837_selects_its_own_nonempty_series(self):
+        with self.assertRaisesRegex(ValueError, "empty"):
+            series_path(self.root, "v8.37.0")
+        path = self.root / "patches/signal-8.37"
+        path.mkdir()
+        (path / "0001.patch").write_text("fixture")
+        for tag in ("v8.37.0", "v9.0.0"):
             self.assertEqual(series_path(self.root, tag), path)
 
     def test_missing_835_never_falls_back(self):
