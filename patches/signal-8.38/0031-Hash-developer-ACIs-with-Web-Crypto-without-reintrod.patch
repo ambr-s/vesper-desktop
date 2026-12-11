@@ -1,0 +1,577 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: amber <amber@flourish.ch>
+Date: Fri, 11 Dec 2026 08:53:36 +0000
+Subject: [PATCH 31/31] Hash developer ACIs with Web Crypto without
+ reintroducing a preload bridge
+
+Signed-off-by: amber <amber@flourish.ch>
+---
+ ts/RemoteConfig.std.ts                        |  2 +-
+ ...esperConfig.dom.ts => VesperConfig.std.ts} | 32 +++++---
+ ts/background.preload.ts                      |  2 +-
+ ts/components/StoryListItem.dom.tsx           |  4 +-
+ .../conversation/AboutContactModal.dom.tsx    |  4 +-
+ .../conversation/ContactName.dom.tsx          |  5 +-
+ .../conversation/ConversationHeader.dom.tsx   |  4 +-
+ .../ConversationDetailsHeader.dom.tsx         |  4 +-
+ ts/hooks/useVesperAuthor.std.ts               | 55 ++++++++++++++
+ ts/logging/set_up_renderer_logging.preload.ts |  2 +-
+ ...g_test.dom.ts => VesperConfig_test.std.ts} |  6 +-
+ ts/test-node/util/isVesperAuthor_test.dom.ts  | 56 --------------
+ ts/test-node/util/isVesperAuthor_test.std.ts  | 76 +++++++++++++++++++
+ ts/types/StorageKeys.std.ts                   |  2 +-
+ ts/util/createIPCEvents.preload.ts            |  2 +-
+ ts/util/isVesperAuthor.dom.ts                 | 13 ----
+ ts/windows/main/phase0-sandbox.sandbox.ts     | 11 ++-
+ 17 files changed, 178 insertions(+), 102 deletions(-)
+ rename ts/{VesperConfig.dom.ts => VesperConfig.std.ts} (89%)
+ create mode 100644 ts/hooks/useVesperAuthor.std.ts
+ rename ts/test-node/{VesperConfig_test.dom.ts => VesperConfig_test.std.ts} (96%)
+ delete mode 100644 ts/test-node/util/isVesperAuthor_test.dom.ts
+ create mode 100644 ts/test-node/util/isVesperAuthor_test.std.ts
+ delete mode 100644 ts/util/isVesperAuthor.dom.ts
+
+diff --git a/ts/RemoteConfig.std.ts b/ts/RemoteConfig.std.ts
+index 7510fe047..e8da0556d 100644
+--- a/ts/RemoteConfig.std.ts
++++ b/ts/RemoteConfig.std.ts
+@@ -19,7 +19,7 @@ import type {
+   AssertSameMembers,
+   StripPrefix,
+ } from './types/Util.std.ts';
+-import { getVesperConfigFlagOverride } from './VesperConfig.dom.ts';
++import { getVesperConfigFlagOverride } from './VesperConfig.std.ts';
+ 
+ const { get, throttle } = lodash;
+ 
+diff --git a/ts/VesperConfig.dom.ts b/ts/VesperConfig.std.ts
+similarity index 89%
+rename from ts/VesperConfig.dom.ts
+rename to ts/VesperConfig.std.ts
+index 0e877f802..f4d9482ac 100644
+--- a/ts/VesperConfig.dom.ts
++++ b/ts/VesperConfig.std.ts
+@@ -3,7 +3,6 @@
+ 
+ import * as Bytes from './Bytes.std.ts';
+ import { createLogger } from './logging/log.std.ts';
+-import { HashType } from './types/Crypto.std.ts';
+ import type { AciString, ServiceIdString } from './types/ServiceId.std.ts';
+ import type { StorageInterface } from './types/Storage.d.ts';
+ import { DAY } from './util/durations/index.std.ts';
+@@ -53,6 +52,13 @@ const EMPTY_CONFIG: VesperConfigResponse = {
+ let developerAciHashes: ReadonlySet<string> = new Set();
+ let flagOverrides: ReadonlyMap<string, VesperConfigValue> = new Map();
+ 
++const configListeners = new Set<() => void>();
++
++export function subscribeVesperConfig(listener: () => void): () => void {
++  configListeners.add(listener);
++  return () => configListeners.delete(listener);
++}
++
+ const aciHashCache = new Map<AciString, string>();
+ 
+ function isConfigValue(value: unknown): value is VesperConfigValue {
+@@ -119,6 +125,9 @@ function activate(nextConfig: VesperConfigResponse): void {
+   flagOverrides = new Map(
+     nextConfig.flagOverrides.map(({ name, value }) => [name, value])
+   );
++  for (const listener of configListeners) {
++    listener();
++  }
+ }
+ 
+ export function restoreVesperConfigFromStorage({
+@@ -138,28 +147,29 @@ export function restoreVesperConfigFromStorage({
+   }
+ }
+ 
+-export function hashVesperAci(aci: AciString): string {
++export async function hashVesperAci(aci: AciString): Promise<string> {
+   const cached = aciHashCache.get(aci);
+   if (cached != null) {
+     return cached;
+   }
+ 
+   const hash = Bytes.toHex(
+-    window.SignalContext.crypto.hash(
+-      HashType.size256,
+-      Bytes.fromString(aci.toLowerCase())
++    new Uint8Array(
++      await crypto.subtle.digest('SHA-256', Bytes.fromString(aci.toLowerCase()))
+     )
+   );
+   aciHashCache.set(aci, hash);
+   return hash;
+ }
+ 
+-export function isVesperDeveloper({
++export async function isVesperDeveloper({
+   serviceId,
+-}: Readonly<{ serviceId?: ServiceIdString | null }>): boolean {
+-  return (
+-    isAciString(serviceId) && developerAciHashes.has(hashVesperAci(serviceId))
+-  );
++}: Readonly<{ serviceId?: ServiceIdString | null }>): Promise<boolean> {
++  if (!isAciString(serviceId)) {
++    return false;
++  }
++  const hash = await hashVesperAci(serviceId);
++  return developerAciHashes.has(hash);
+ }
+ 
+ export function getVesperDeveloperAciHashes(): ReadonlySet<string> {
+@@ -216,7 +226,7 @@ export async function maybeRefreshVesperConfig({
+ 
+   const etag = storage.get('vesperConfigEtag');
+   const response = await fetchFn(
+-    `${CONFIG_ORIGIN}/config/${hashVesperAci(aci)}`,
++    `${CONFIG_ORIGIN}/config/${await hashVesperAci(aci)}`,
+     {
+       cache: 'no-store',
+       headers: etag ? { 'If-None-Match': etag } : undefined,
+diff --git a/ts/background.preload.ts b/ts/background.preload.ts
+index 31c1dd71e..e0f44389a 100644
+--- a/ts/background.preload.ts
++++ b/ts/background.preload.ts
+@@ -275,7 +275,7 @@ import {
+ import {
+   maybeRefreshVesperConfig,
+   restoreVesperConfigFromStorage,
+-} from './VesperConfig.dom.ts';
++} from './VesperConfig.std.ts';
+ import {
+   getParametersForRedux,
+   loadAll,
+diff --git a/ts/components/StoryListItem.dom.tsx b/ts/components/StoryListItem.dom.tsx
+index 37070e136..705735518 100644
+--- a/ts/components/StoryListItem.dom.tsx
++++ b/ts/components/StoryListItem.dom.tsx
+@@ -17,7 +17,7 @@ import { StoryViewTargetType, HasStories } from '../types/Stories.std.ts';
+ import { MessageTimestamp } from './conversation/MessageTimestamp.dom.tsx';
+ import { StoryImage } from './StoryImage.dom.tsx';
+ import { getAvatarColor } from '../types/Avatar.std.ts';
+-import { isVesperAuthor } from '../util/isVesperAuthor.dom.ts';
++import { useVesperAuthor } from '../hooks/useVesperAuthor.std.ts';
+ import { OfficialChatInlineBadge } from './conversation/OfficialChatInlineBadge.dom.tsx';
+ import { AxoConfirmDialog } from '../axo/dialogs/AxoConfirmDialog.dom.tsx';
+ import { AxoContextMenu } from '../axo/menus/AxoContextMenu.dom.tsx';
+@@ -98,7 +98,7 @@ export function StoryListItem({
+   const { firstName, title } = sender;
+ 
+   const isSignalOfficial = sender.serviceId === SIGNAL_ACI;
+-  const showVesperAuthorBadge = isVesperAuthor(sender);
++  const showVesperAuthorBadge = useVesperAuthor(sender);
+ 
+   let avatarStoryRing: HasStories | undefined;
+   if (attachment) {
+diff --git a/ts/components/conversation/AboutContactModal.dom.tsx b/ts/components/conversation/AboutContactModal.dom.tsx
+index a7aae3623..777aa847d 100644
+--- a/ts/components/conversation/AboutContactModal.dom.tsx
++++ b/ts/components/conversation/AboutContactModal.dom.tsx
+@@ -14,7 +14,7 @@ import { missingEmojiPlaceholder } from '../../types/GroupMemberLabels.std.ts';
+ import type { ConversationType } from '../../state/ducks/conversations.preload.ts';
+ import type { LocalizerType } from '../../types/Util.std.ts';
+ import { OfficialChatInlineBadge } from './OfficialChatInlineBadge.dom.tsx';
+-import { isVesperAuthor } from '../../util/isVesperAuthor.dom.ts';
++import { useVesperAuthor } from '../../hooks/useVesperAuthor.std.ts';
+ import { Emoji } from '../../axo/emoji.std.ts';
+ import { AxoDialog } from '../../axo/dialogs/AxoDialog.dom.tsx';
+ import { tw } from '../../axo/tw.dom.tsx';
+@@ -73,7 +73,7 @@ export function AboutContactModal({
+   onOpenNotePreviewModal,
+ }: PropsType): JSX.Element {
+   const { avatarUrl, hasAvatar, isMe } = contact;
+-  const showVesperDeveloper = isVesperAuthor(contact);
++  const showVesperDeveloper = useVesperAuthor(contact);
+ 
+   // If hasAvatar is true, we show the download button instead of blur
+   const enableClickToLoad = !avatarUrl && !isMe && hasAvatar;
+diff --git a/ts/components/conversation/ContactName.dom.tsx b/ts/components/conversation/ContactName.dom.tsx
+index ff0ee59d7..c329f8b72 100644
+--- a/ts/components/conversation/ContactName.dom.tsx
++++ b/ts/components/conversation/ContactName.dom.tsx
+@@ -19,7 +19,7 @@ import { OfficialChatInlineBadge } from './OfficialChatInlineBadge.dom.tsx';
+ import { Emoji } from '../../axo/emoji.std.ts';
+ import { AxoTokens } from '../../axo/AxoTokens.std.ts';
+ import type { ServiceIdString } from '../../types/ServiceId.std.ts';
+-import { isVesperAuthor } from '../../util/isVesperAuthor.dom.ts';
++import { useVesperAuthor } from '../../hooks/useVesperAuthor.std.ts';
+ 
+ export type ContactNameData = {
+   contactNameColor?: ContactNameColorType;
+@@ -80,6 +80,7 @@ export function ContactName({
+   title,
+   onClick,
+ }: PropsType): JSX.Element {
++  const isAuthor = useVesperAuthor({ serviceId });
+   let text: string;
+   if (preferFirstName) {
+     text = firstName || title || '';
+@@ -113,7 +114,7 @@ export function ContactName({
+     >
+       <UserText text={text} />
+ 
+-      {(isSignalConversation || isMe || isVesperAuthor({ serviceId })) && (
++      {(isSignalConversation || isMe || isAuthor) && (
+         <>
+           &nbsp;
+           <OfficialChatInlineBadge />
+diff --git a/ts/components/conversation/ConversationHeader.dom.tsx b/ts/components/conversation/ConversationHeader.dom.tsx
+index 593ee4d2e..85ca7d680 100644
+--- a/ts/components/conversation/ConversationHeader.dom.tsx
++++ b/ts/components/conversation/ConversationHeader.dom.tsx
+@@ -59,7 +59,7 @@ import type {
+ } from '../../state/selectors/timeline.preload.ts';
+ import { tw } from '../../axo/tw.dom.tsx';
+ import { AxoDragRegion } from '../../axo/AxoDragRegion.dom.tsx';
+-import { isVesperAuthor } from '../../util/isVesperAuthor.dom.ts';
++import { useVesperAuthor } from '../../hooks/useVesperAuthor.std.ts';
+ import { OfficialChatInlineBadge } from './OfficialChatInlineBadge.dom.tsx';
+ import { AxoIconButton } from '../../axo/AxoIconButton.dom.tsx';
+ import { AxoButton } from '../../axo/AxoButton.dom.tsx';
+@@ -572,7 +572,7 @@ function HeaderContent({
+   );
+ 
+   const isOfficialChat = isSignalConversation || conversation.isMe;
+-  const showVesperAuthorBadge = isVesperAuthor(conversation);
++  const showVesperAuthorBadge = useVesperAuthor(conversation);
+ 
+   const contents = (
+     <div className="module-ConversationHeader__header__info">
+diff --git a/ts/components/conversation/conversation-details/ConversationDetailsHeader.dom.tsx b/ts/components/conversation/conversation-details/ConversationDetailsHeader.dom.tsx
+index 346631ea3..17e60564b 100644
+--- a/ts/components/conversation/conversation-details/ConversationDetailsHeader.dom.tsx
++++ b/ts/components/conversation/conversation-details/ConversationDetailsHeader.dom.tsx
+@@ -20,7 +20,7 @@ import type { ContactModalStateType } from '../../../types/globalModals.std.ts';
+ import { tw } from '../../../axo/tw.dom.tsx';
+ import { AxoSymbol } from '../../../axo/AxoSymbol.dom.tsx';
+ import { OfficialChatInlineBadge } from '../OfficialChatInlineBadge.dom.tsx';
+-import { isVesperAuthor } from '../../../util/isVesperAuthor.dom.ts';
++import { useVesperAuthor } from '../../../hooks/useVesperAuthor.std.ts';
+ 
+ export type Props = {
+   areWeASubscriber: boolean;
+@@ -65,7 +65,7 @@ export function ConversationDetailsHeader({
+   const [activeModal, setActiveModal] = useState<
+     undefined | ConversationDetailsHeaderActiveModal
+   >();
+-  const showVesperAuthorBadge = isVesperAuthor(conversation);
++  const showVesperAuthorBadge = useVesperAuthor(conversation);
+ 
+   let preferredBadge: undefined | BadgeType;
+   let subtitle: ReactNode;
+diff --git a/ts/hooks/useVesperAuthor.std.ts b/ts/hooks/useVesperAuthor.std.ts
+new file mode 100644
+index 000000000..144670ec5
+--- /dev/null
++++ b/ts/hooks/useVesperAuthor.std.ts
+@@ -0,0 +1,55 @@
++// Copyright 2026 amber
++// SPDX-License-Identifier: AGPL-3.0-only
++
++import { useEffect, useState, useSyncExternalStore } from 'react';
++
++import type { ServiceIdString } from '../types/ServiceId.std.ts';
++import {
++  getVesperDeveloperAciHashes,
++  isVesperDeveloper,
++  subscribeVesperConfig,
++} from '../VesperConfig.std.ts';
++import { isAciString } from '../util/isAciString.std.ts';
++
++export function useVesperAuthor({
++  serviceId,
++}: {
++  serviceId?: ServiceIdString | null;
++}): boolean {
++  const hashes = useSyncExternalStore(
++    subscribeVesperConfig,
++    getVesperDeveloperAciHashes
++  );
++  const [result, setResult] = useState<{
++    serviceId: ServiceIdString;
++    hashes: ReadonlySet<string>;
++    isAuthor: boolean;
++  }>();
++  useEffect(() => {
++    if (!isAciString(serviceId) || hashes.size === 0) {
++      return undefined;
++    }
++    let active = true;
++    void (async () => {
++      try {
++        const isAuthor = await isVesperDeveloper({ serviceId });
++        if (active) {
++          setResult({ serviceId, hashes, isAuthor });
++        }
++      } catch {
++        if (active) {
++          setResult(undefined);
++        }
++      }
++    })();
++    return () => {
++      active = false;
++    };
++  }, [hashes, serviceId]);
++  return (
++    result != null &&
++    result.serviceId === serviceId &&
++    result.hashes === hashes &&
++    result.isAuthor
++  );
++}
+diff --git a/ts/logging/set_up_renderer_logging.preload.ts b/ts/logging/set_up_renderer_logging.preload.ts
+index bf799a508..56b5d06fa 100644
+--- a/ts/logging/set_up_renderer_logging.preload.ts
++++ b/ts/logging/set_up_renderer_logging.preload.ts
+@@ -24,7 +24,7 @@ export function initialize(): void {
+   }
+   isInitialized = true;
+ 
+-  setLoggingEnabled(window.SignalContext.config.debugLogging === true);
++  setLoggingEnabled(window.SignalContext.config.debugLogging);
+   const logFile = window.SignalContext.config.rendererLogFilePath;
+ 
+   const onClose = () => {
+diff --git a/ts/test-node/VesperConfig_test.dom.ts b/ts/test-node/VesperConfig_test.std.ts
+similarity index 96%
+rename from ts/test-node/VesperConfig_test.dom.ts
+rename to ts/test-node/VesperConfig_test.std.ts
+index ee1a5e64f..a8a9a422e 100644
+--- a/ts/test-node/VesperConfig_test.dom.ts
++++ b/ts/test-node/VesperConfig_test.std.ts
+@@ -11,7 +11,7 @@ import {
+   parseVesperConfig,
+   restoreVesperConfigFromStorage,
+   shouldRefreshVesperConfig,
+-} from '../VesperConfig.dom.ts';
++} from '../VesperConfig.std.ts';
+ import { DAY } from '../util/durations/index.std.ts';
+ 
+ describe('VesperConfig', () => {
+@@ -28,8 +28,8 @@ describe('VesperConfig', () => {
+     });
+   });
+ 
+-  it('hashes the canonical lowercase ACI', () => {
+-    assert.equal(hashVesperAci(aci), aciHash);
++  it('hashes the canonical lowercase ACI', async () => {
++    assert.equal(await hashVesperAci(aci), aciHash);
+   });
+ 
+   it('validates and normalizes a response', () => {
+diff --git a/ts/test-node/util/isVesperAuthor_test.dom.ts b/ts/test-node/util/isVesperAuthor_test.dom.ts
+deleted file mode 100644
+index e5f7c7205..000000000
+--- a/ts/test-node/util/isVesperAuthor_test.dom.ts
++++ /dev/null
+@@ -1,56 +0,0 @@
+-// Copyright 2026 amber
+-// SPDX-License-Identifier: AGPL-3.0-only
+-
+-import { assert } from 'chai';
+-
+-import type { AciString } from '../../types/ServiceId.std.ts';
+-import {
+-  generateAci,
+-  generatePni,
+-} from '../../test-helpers/serviceIdUtils.std.ts';
+-import { isVesperAuthor } from '../../util/isVesperAuthor.dom.ts';
+-import {
+-  hashVesperAci,
+-  restoreVesperConfigFromStorage,
+-} from '../../VesperConfig.dom.ts';
+-
+-describe('isVesperAuthor', () => {
+-  const developerAci = '00000000-0000-4000-8000-000000000001' as AciString;
+-
+-  beforeEach(() => {
+-    restoreVesperConfigFromStorage({
+-      storage: {
+-        get: () => undefined,
+-        put: async () => undefined,
+-      },
+-    });
+-  });
+-
+-  it('returns true for developer hashes in the cached config', () => {
+-    restoreVesperConfigFromStorage({
+-      storage: {
+-        get: key =>
+-          key === 'vesperConfig'
+-            ? {
+-                schemaVersion: 1,
+-                developerAciHashes: [hashVesperAci(developerAci)],
+-                flagOverrides: [],
+-              }
+-            : undefined,
+-        put: async () => undefined,
+-      },
+-    });
+-
+-    assert.isTrue(isVesperAuthor({ serviceId: developerAci }));
+-  });
+-
+-  it('has no bundled developer fallback', () => {
+-    assert.isFalse(isVesperAuthor({ serviceId: developerAci }));
+-  });
+-
+-  it('returns false for other identifiers', () => {
+-    assert.isFalse(isVesperAuthor({ serviceId: generateAci() }));
+-    assert.isFalse(isVesperAuthor({ serviceId: generatePni() }));
+-    assert.isFalse(isVesperAuthor({ serviceId: undefined }));
+-  });
+-});
+diff --git a/ts/test-node/util/isVesperAuthor_test.std.ts b/ts/test-node/util/isVesperAuthor_test.std.ts
+new file mode 100644
+index 000000000..4ee8bb256
+--- /dev/null
++++ b/ts/test-node/util/isVesperAuthor_test.std.ts
+@@ -0,0 +1,76 @@
++// Copyright 2026 amber
++// SPDX-License-Identifier: AGPL-3.0-only
++
++import { assert } from 'chai';
++
++import type { AciString } from '../../types/ServiceId.std.ts';
++import {
++  generateAci,
++  generatePni,
++} from '../../test-helpers/serviceIdUtils.std.ts';
++import {
++  hashVesperAci,
++  isVesperDeveloper,
++  restoreVesperConfigFromStorage,
++} from '../../VesperConfig.std.ts';
++
++describe('isVesperAuthor', () => {
++  const developerAci = '00000000-0000-4000-8000-000000000001' as AciString;
++
++  beforeEach(() => {
++    restoreVesperConfigFromStorage({
++      storage: {
++        get: () => undefined,
++        put: async () => undefined,
++      },
++    });
++  });
++
++  it('returns true for developer hashes in the cached config', async () => {
++    const hash = await hashVesperAci(developerAci);
++    restoreVesperConfigFromStorage({
++      storage: {
++        get: key =>
++          key === 'vesperConfig'
++            ? {
++                schemaVersion: 1,
++                developerAciHashes: [hash],
++                flagOverrides: [],
++              }
++            : undefined,
++        put: async () => undefined,
++      },
++    });
++
++    assert.isTrue(await isVesperDeveloper({ serviceId: developerAci }));
++  });
++
++  it('checks the current config when a pending digest resolves', async () => {
++    const hash = await hashVesperAci(developerAci);
++    restoreVesperConfigFromStorage({
++      storage: {
++        get: () => ({
++          schemaVersion: 1,
++          developerAciHashes: [hash],
++          flagOverrides: [],
++        }),
++        put: async () => undefined,
++      },
++    });
++    const pending = isVesperDeveloper({ serviceId: developerAci });
++    restoreVesperConfigFromStorage({
++      storage: { get: () => undefined, put: async () => undefined },
++    });
++    assert.isFalse(await pending);
++  });
++
++  it('has no bundled developer fallback', async () => {
++    assert.isFalse(await isVesperDeveloper({ serviceId: developerAci }));
++  });
++
++  it('returns false for other identifiers', async () => {
++    assert.isFalse(await isVesperDeveloper({ serviceId: generateAci() }));
++    assert.isFalse(await isVesperDeveloper({ serviceId: generatePni() }));
++    assert.isFalse(await isVesperDeveloper({ serviceId: undefined }));
++  });
++});
+diff --git a/ts/types/StorageKeys.std.ts b/ts/types/StorageKeys.std.ts
+index 6b2223c66..a4c7c5ced 100644
+--- a/ts/types/StorageKeys.std.ts
++++ b/ts/types/StorageKeys.std.ts
+@@ -4,7 +4,7 @@
+ import type { PhoneNumberDiscoverability } from '../util/phoneNumberDiscoverability.std.ts';
+ import type { RetryItemType } from '../services/retryPlaceholders.std.ts';
+ import type { ConfigMapType as RemoteConfigType } from '../RemoteConfig.std.ts';
+-import type { VesperConfigResponse } from '../VesperConfig.dom.ts';
++import type { VesperConfigResponse } from '../VesperConfig.std.ts';
+ import type { ExtendedStorageID, UnknownRecord } from './StorageService.d.ts';
+ 
+ import type { GroupCredentialType } from '../textsecure/WebAPI.preload.ts';
+diff --git a/ts/util/createIPCEvents.preload.ts b/ts/util/createIPCEvents.preload.ts
+index 696482974..99b5c8499 100644
+--- a/ts/util/createIPCEvents.preload.ts
++++ b/ts/util/createIPCEvents.preload.ts
+@@ -225,7 +225,7 @@ export function createIPCEvents(
+     setContentProtection: async (value: boolean) => {
+       await setEphemeralSetting('contentProtection', value);
+     },
+-    updateDebugLogging: value => {
++    updateDebugLogging: (value: unknown) => {
+       setLoggingEnabled(value === true);
+     },
+     getDebugLogging: async () => {
+diff --git a/ts/util/isVesperAuthor.dom.ts b/ts/util/isVesperAuthor.dom.ts
+deleted file mode 100644
+index 8a4d5380d..000000000
+--- a/ts/util/isVesperAuthor.dom.ts
++++ /dev/null
+@@ -1,13 +0,0 @@
+-// Copyright 2026 amber
+-// SPDX-License-Identifier: AGPL-3.0-only
+-
+-import type { ServiceIdString } from '../types/ServiceId.std.ts';
+-import { isVesperDeveloper } from '../VesperConfig.dom.ts';
+-
+-export function isVesperAuthor({
+-  serviceId,
+-}: {
+-  serviceId?: ServiceIdString | null;
+-}): boolean {
+-  return isVesperDeveloper({ serviceId });
+-}
+diff --git a/ts/windows/main/phase0-sandbox.sandbox.ts b/ts/windows/main/phase0-sandbox.sandbox.ts
+index 40174d163..548303fd6 100644
+--- a/ts/windows/main/phase0-sandbox.sandbox.ts
++++ b/ts/windows/main/phase0-sandbox.sandbox.ts
+@@ -183,11 +183,14 @@ const IPC: IPCType = {
+   },
+   getTitleBarState: () => ipc.invoke('titlebar:get-state'),
+   onTitleBarMenuVisibilityChange: callback =>
+-    addIpcListener('titlebar:set-menu-visibility', (_event, visible: unknown) => {
+-      if (typeof visible === 'boolean') {
+-        callback(visible);
++    addIpcListener(
++      'titlebar:set-menu-visibility',
++      (_event, visible: unknown) => {
++        if (typeof visible === 'boolean') {
++          callback(visible);
++        }
+       }
+-    }),
++    ),
+   popupTitleBarMenu: (index, x, y) =>
+     ipc.invoke('titlebar:popup-menu', index, x, y),
+   titleBarWindowAction: action => ipc.invoke('titlebar:window-action', action),
