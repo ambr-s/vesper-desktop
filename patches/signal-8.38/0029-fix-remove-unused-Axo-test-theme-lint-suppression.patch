@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: amber <amber@flourish.ch>
 Date: Thu, 12 Nov 2026 08:50:43 +0000
-Subject: [PATCH 29/31] fix: remove unused Axo test theme lint suppression
+Subject: [PATCH 29/32] fix: remove unused Axo test theme lint suppression
 
 Vesper styles light-theme directly, so the Signal v8.35 Axo test helper no longer needs its Tailwind-only class suppression. Retain both theme toggles and document direction setup.
 
