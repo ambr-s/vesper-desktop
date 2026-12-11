@@ -87,6 +87,15 @@ pnpm run test-lint-intl
 pnpm run test-oxlint
 
 echo "Running focused Vesper Electron tests..."
+test_setup=(ts/test-node/setup.{preload,dom}.ts)
+existing_setups=()
+for setup in "${test_setup[@]}"; do
+  [[ ! -f "$setup" ]] || existing_setups+=("$setup")
+done
+[[ ${#existing_setups[@]} == 1 ]] || {
+  echo "Expected one upstream Electron test setup module" >&2
+  exit 1
+}
 ELECTRON_DISABLE_SANDBOX=1 \
 NODE_ENV=test \
 NODE_OPTIONS='--import=tsx' \
@@ -95,7 +104,7 @@ LANG=en-us \
     --no-sandbox \
     --timeout 10000 \
     --extension ts,tsx,js,mjs \
-    --file ts/test-node/setup.preload.ts \
+    --file "${existing_setups[0]}" \
     ts/test-node/app/menu_test.node.ts \
     ts/test-node/app/renderWindowsToast_test.std.tsx \
     ts/test-node/VesperConfig_test.dom.ts \
