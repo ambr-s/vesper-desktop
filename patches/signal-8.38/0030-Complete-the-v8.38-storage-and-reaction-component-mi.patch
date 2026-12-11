@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: amber <amber@flourish.ch>
+Date: Fri, 11 Dec 2026 08:42:22 +0000
+Subject: [PATCH 30/30] Complete the v8.38 storage and reaction component
+ migration
+
+Signed-off-by: amber <amber@flourish.ch>
+---
+ ts/components/CallingPendingParticipants.dom.tsx | 5 ++++-
+ ts/components/conversation/Message.dom.tsx       | 1 +
+ ts/util/deleteForEveryone.preload.ts             | 2 +-
+ 3 files changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/ts/components/CallingPendingParticipants.dom.tsx b/ts/components/CallingPendingParticipants.dom.tsx
+index 896df091d..3bf5ca676 100644
+--- a/ts/components/CallingPendingParticipants.dom.tsx
++++ b/ts/components/CallingPendingParticipants.dom.tsx
+@@ -361,7 +361,10 @@ export function CallingPendingParticipants({
+               />
+               <div className="CallingPendingParticipants__CompactParticipantNameColumn">
+                 <div className="CallingPendingParticipants__ParticipantName">
+-                  <ContactName title={participant.title} />
++                  <ContactName
++                    serviceId={participant.serviceId}
++                    title={participant.title}
++                  />
+                   {isInSystemContacts(participant) ? (
+                     <>
+                       &nbsp;
+diff --git a/ts/components/conversation/Message.dom.tsx b/ts/components/conversation/Message.dom.tsx
+index 6ce72d552..7ebce725e 100644
+--- a/ts/components/conversation/Message.dom.tsx
++++ b/ts/components/conversation/Message.dom.tsx
+@@ -4,6 +4,7 @@
+ import type {
+   DetailedHTMLProps,
+   HTMLAttributes,
++  ReactElement,
+   ReactNode,
+   RefObject,
+   JSX,
+diff --git a/ts/util/deleteForEveryone.preload.ts b/ts/util/deleteForEveryone.preload.ts
+index bd73b8f5c..803286695 100644
+--- a/ts/util/deleteForEveryone.preload.ts
++++ b/ts/util/deleteForEveryone.preload.ts
+@@ -13,7 +13,7 @@ import { isAciString } from './isAciString.std.ts';
+ import { eraseMessageContents } from './cleanup.preload.ts';
+ import { notificationService } from '../services/notifications.dom.ts';
+ import { DataWriter } from '../sql/Client.dom.ts';
+-import { itemStorage } from '../textsecure/Storage.preload.ts';
++import { itemStorage } from '../textsecure/Storage.dom.ts';
+ import { shouldKeepDeletedMessage } from './vesperDeleteForEveryone.std.ts';
+ 
+ const log = createLogger('deleteForEveryone');

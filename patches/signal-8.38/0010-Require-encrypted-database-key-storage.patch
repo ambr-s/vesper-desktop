@@ -1,0 +1,110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: amber <amber@flourish.ch>
+Date: Sat, 25 Jul 2026 22:45:49 +0100
+Subject: [PATCH 10/30] Require encrypted database key storage
+
+Signed-off-by: amber <amber@flourish.ch>
+---
+ app/main.main.ts | 67 ++++++++----------------------------------------
+ 1 file changed, 11 insertions(+), 56 deletions(-)
+
+diff --git a/app/main.main.ts b/app/main.main.ts
+index d8164054d..92b2db38f 100644
+--- a/app/main.main.ts
++++ b/app/main.main.ts
+@@ -1780,11 +1780,11 @@ function checkIsEncryptionAvailable(
+       return false;
+     }
+   }
+-  if (!safeStorage.isEncryptionAvailable()) {
+-    return false;
+-  }
+-  if (isLinux) {
+-    return safeStorageBackend !== 'basic_text';
++  if (
++    !safeStorage.isEncryptionAvailable() ||
++    (isLinux && safeStorageBackend === 'basic_text')
++  ) {
++    throw new Error('Secure database key storage is unavailable');
+   }
+   return true;
+ }
+@@ -1840,12 +1840,7 @@ function getSQLKey(): string {
+         userConfig.set('key', undefined);
+       } else {
+         log.warn('getSQLKey: decrypted modern key mismatch with legacy key');
+-        const nextStep = handleSafeStorageDecryptionError();
+-        if (nextStep === 'quit') {
+-          throw new SafeStorageDecryptionError();
+-        }
+-
+-        key = legacyKeyValue;
++        throw new SafeStorageDecryptionError();
+       }
+     }
+ 
+@@ -1873,17 +1868,12 @@ function getSQLKey(): string {
+ 
+   if (isEncryptionAvailable) {
+     log.info('getSQLKey: updating encrypted key in the config');
+-    const encrypted = safeStorage.encryptString(key).toString('hex');
+-    userConfig.set('encryptedKey', encrypted);
+-
+-    if (OS.isFlatpak()) {
+-      log.info(
+-        'getSQLKey: updating plaintext key in the config, will confirm decryption on next start'
+-      );
+-      userConfig.set('key', key);
+-    } else {
+-      userConfig.set('key', undefined);
++    const encrypted = safeStorage.encryptString(key);
++    if (safeStorage.decryptString(encrypted) !== key) {
++      throw new SafeStorageDecryptionError();
+     }
++    userConfig.set('encryptedKey', encrypted.toString('hex'));
++    userConfig.set('key', undefined);
+ 
+     if (isLinux && safeStorageBackend) {
+       log.info(`getSQLKey: saving safeStorageBackend: ${safeStorageBackend}`);
+@@ -1897,41 +1887,6 @@ function getSQLKey(): string {
+   return key;
+ }
+ 
+-// In Flatpak, safeStorage encryption may appear to work on the first run but on
+-// subsequent starts the decrypted value may be incorrect.
+-function handleSafeStorageDecryptionError(): 'continue' | 'quit' {
+-  const previousError = userConfig.get('safeStorageDecryptionError');
+-  if (typeof previousError === 'string') {
+-    return 'continue';
+-  }
+-
+-  const { i18n } = getResolvedMessagesLocale();
+-  const message = i18n('icu:systemEncryptionError');
+-  const detail = i18n(
+-    'icu:systemEncryptionError__linuxSafeStorageDecryptionError'
+-  );
+-  const buttons = [
+-    i18n('icu:copyErrorAndQuit'),
+-    i18n('icu:systemEncryptionError__continueWithPlaintextKey'),
+-  ];
+-  const copyErrorAndQuitIndex = 0;
+-  const resultIndex = dialog.showMessageBoxSync({
+-    buttons,
+-    defaultId: copyErrorAndQuitIndex,
+-    cancelId: copyErrorAndQuitIndex,
+-    message,
+-    detail,
+-    icon: getAppErrorIcon(rootDir),
+-    noLink: true,
+-  });
+-  if (resultIndex === copyErrorAndQuitIndex) {
+-    return 'quit';
+-  }
+-
+-  userConfig.set('safeStorageDecryptionError', 'true');
+-  return 'continue';
+-}
+-
+ async function initializeSQL(
+   userDataPath: string
+ ): Promise<{ ok: true; error: undefined } | { ok: false; error: Error }> {
