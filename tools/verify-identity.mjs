@@ -259,6 +259,29 @@ for (const forbidden of [
   }
 }
 
+const notifications = (await readdir(path.join(checkout, "ts/services"))).filter(
+  name => ["notifications.preload.ts", "notifications.dom.ts"].includes(name),
+);
+expect(notifications.length, 1, "notification service module count");
+
+const heapSources = [
+  mainProcess,
+  await readFile(
+    path.join(checkout, "ts/state/smart/ToastManager.preload.tsx"),
+    "utf8",
+  ),
+].join("\n");
+expect(
+  heapSources.split("`vesper-desktop-${Date.now()}.heapsnapshot`").length - 1,
+  1,
+  "branded heap snapshot name count",
+);
+expect(
+  heapSources.includes("`signal-desktop-${Date.now()}.heapsnapshot`"),
+  false,
+  "upstream heap snapshot name",
+);
+
 const identitySourceChecks = [
   [
     "app/startup_config.main.ts",
@@ -271,7 +294,7 @@ const identitySourceChecks = [
     "OS.getName() || 'Signal Desktop'",
   ],
   [
-    "ts/services/notifications.preload.ts",
+    `ts/services/${notifications[0]}`,
     "FALLBACK_NOTIFICATION_TITLE = 'Vesper'",
     "FALLBACK_NOTIFICATION_TITLE = 'Signal'",
   ],
@@ -279,11 +302,6 @@ const identitySourceChecks = [
     "ts/windows/main/attachments.preload.ts",
     "const appName = 'Vesper'",
     "const appName = 'Signal'",
-  ],
-  [
-    "ts/state/smart/ToastManager.preload.tsx",
-    "`vesper-desktop-${Date.now()}.heapsnapshot`",
-    "`signal-desktop-${Date.now()}.heapsnapshot`",
   ],
   [
     "scripts/generate-acknowledgments.mjs",
