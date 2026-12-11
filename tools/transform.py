@@ -365,8 +365,13 @@ def transform_miscellaneous_identity(checkout: Path) -> None:
         "OS.getName() || 'Vesper'",
         1,
     )
+    (notifications,) = (
+        path
+        for path in (checkout / "ts/services").glob("notifications.*.ts")
+        if path.name in {"notifications.preload.ts", "notifications.dom.ts"}
+    )
     replace_exact(
-        checkout / "ts/services/notifications.preload.ts",
+        notifications,
         "FALLBACK_NOTIFICATION_TITLE = 'Signal'",
         "FALLBACK_NOTIFICATION_TITLE = 'Vesper'",
         1,
@@ -377,9 +382,18 @@ def transform_miscellaneous_identity(checkout: Path) -> None:
         "const appName = 'Vesper'",
         1,
     )
+    heap_name = "`signal-desktop-${Date.now()}.heapsnapshot`"
+    (heap_owner,) = (
+        path
+        for path in (
+            checkout / "ts/state/smart/ToastManager.preload.tsx",
+            checkout / "app/main.main.ts",
+        )
+        if heap_name in path.read_text(encoding="utf-8")
+    )
     replace_exact(
-        checkout / "ts/state/smart/ToastManager.preload.tsx",
-        "`signal-desktop-${Date.now()}.heapsnapshot`",
+        heap_owner,
+        heap_name,
         "`vesper-desktop-${Date.now()}.heapsnapshot`",
         1,
     )

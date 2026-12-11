@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: amber <amber@flourish.ch>
+Date: Fri, 11 Dec 2026 09:02:11 +0000
+Subject: [PATCH 32/32] Expect the Vesper protocol in the upstream toast XML
+ regression test
+
+Signed-off-by: amber <amber@flourish.ch>
+---
+ ts/test-node/app/renderWindowsToast_test.std.tsx | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/ts/test-node/app/renderWindowsToast_test.std.tsx b/ts/test-node/app/renderWindowsToast_test.std.tsx
+index ca393e17b..6b3662393 100644
+--- a/ts/test-node/app/renderWindowsToast_test.std.tsx
++++ b/ts/test-node/app/renderWindowsToast_test.std.tsx
+@@ -153,7 +153,7 @@ describe('renderWindowsToast', () => {
+     });
+ 
+     const expected = [
+-      '<toast launch="sgnl://show-conversation?token=token" activationType="protocol">',
++      '<toast launch="vesper://show-conversation?token=token" activationType="protocol">',
+       '<visual>',
+       '<binding template="ToastText02">',
+       '<text id="1">Alice</text>',

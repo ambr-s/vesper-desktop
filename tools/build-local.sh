@@ -87,6 +87,20 @@ pnpm run test-lint-intl
 pnpm run test-oxlint
 
 echo "Running focused Vesper Electron tests..."
+select_module() {
+  local file matches=()
+  for file in "$@"; do
+    [[ ! -f "$file" ]] || matches+=("$file")
+  done
+  if (( ${#matches[@]} != 1 )); then
+    printf 'Expected exactly one test module from: %s\n' "$*" >&2
+    return 1
+  fi
+  printf '%s\n' "${matches[0]}"
+}
+test_setup=$(select_module ts/test-node/setup.{preload,dom}.ts)
+config_test=$(select_module ts/test-node/VesperConfig_test.{dom,std}.ts)
+author_test=$(select_module ts/test-node/util/isVesperAuthor_test.{dom,std}.ts)
 ELECTRON_DISABLE_SANDBOX=1 \
 NODE_ENV=test \
 NODE_OPTIONS='--import=tsx' \
@@ -95,11 +109,11 @@ LANG=en-us \
     --no-sandbox \
     --timeout 10000 \
     --extension ts,tsx,js,mjs \
-    --file ts/test-node/setup.preload.ts \
+    --file "$test_setup" \
     ts/test-node/app/menu_test.node.ts \
     ts/test-node/app/renderWindowsToast_test.std.tsx \
-    ts/test-node/VesperConfig_test.dom.ts \
-    ts/test-node/util/isVesperAuthor_test.dom.ts \
+    "$config_test" \
+    "$author_test" \
     ts/test-node/util/vesperDeleteForEveryone_test.std.ts \
     ts/test-node/util/vesperProtocol_test.std.ts \
     ts/test-node/util/createSupportUrl_test.std.ts
