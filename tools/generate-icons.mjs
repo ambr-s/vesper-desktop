@@ -182,6 +182,13 @@ for (const size of traySizes) {
   await write(`images/tray-icons/${name}`, data);
 }
 
+const scripts = await readdir(path.join(root, "work", "scripts"));
+const generators = scripts.filter(name => /^generate-tray-icons\.m[jt]s$/.test(name));
+if (generators.length !== 1) {
+  throw new Error("Expected exactly one upstream tray icon generator");
+}
+const [generator] = generators;
+const helper = `assert${path.extname(generator)}`;
 const trayGenerationRoot = await mkdtemp(
   path.join(tmpdir(), "vesper-tray-icons-"),
 );
@@ -193,12 +200,12 @@ try {
     recursive: true,
   });
   await cp(
-    path.join(root, "work", "scripts", "generate-tray-icons.mjs"),
-    path.join(trayGenerationRoot, "scripts", "generate-tray-icons.mjs"),
+    path.join(root, "work", "scripts", generator),
+    path.join(trayGenerationRoot, "scripts", generator),
   );
   await cp(
-    path.join(root, "work", "scripts", "utils", "assert.mjs"),
-    path.join(trayGenerationRoot, "scripts", "utils", "assert.mjs"),
+    path.join(root, "work", "scripts", "utils", helper),
+    path.join(trayGenerationRoot, "scripts", "utils", helper),
   );
   await cp(
     path.join(root, "work", "fonts"),
@@ -220,7 +227,7 @@ try {
     );
   }
   await execFileAsync(process.execPath, [
-    path.join(trayGenerationRoot, "scripts", "generate-tray-icons.mjs"),
+    path.join(trayGenerationRoot, "scripts", generator),
   ]);
 
   const alertDirectory = path.join(

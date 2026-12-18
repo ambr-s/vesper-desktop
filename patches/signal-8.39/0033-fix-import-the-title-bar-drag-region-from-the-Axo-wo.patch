@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: amber <amber@flourish.ch>
+Date: Fri, 18 Dec 2026 17:08:29 +0000
+Subject: [PATCH 33/33] fix: import the title bar drag region from the Axo
+ workspace
+
+Signed-off-by: amber <amber@flourish.ch>
+---
+ ts/components/VesperTitleBar.dom.tsx | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/ts/components/VesperTitleBar.dom.tsx b/ts/components/VesperTitleBar.dom.tsx
+index c1ceb4a79..d982636fc 100644
+--- a/ts/components/VesperTitleBar.dom.tsx
++++ b/ts/components/VesperTitleBar.dom.tsx
+@@ -9,7 +9,7 @@ import type {
+ import { useEffect, useRef, useState } from 'react';
+ import classNames from 'classnames';
+ 
+-import { AxoDragRegion } from '../axo/AxoDragRegion.dom.tsx';
++import { AxoDragRegion } from '@signalapp/axo/AxoDragRegion';
+ import type { TitleBarMenuItemType } from '../window.d.ts';
+ 
+ type PropsType = Readonly<{
