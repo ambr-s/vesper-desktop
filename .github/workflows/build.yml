@@ -29,9 +29,9 @@ jobs:
           - name: Linux x64
             target: pinned
             tag: ""
-          - name: Linux x64 (Signal v8.39.1 candidate)
-            target: signal-8.39.1
-            tag: v8.39.1
+          - name: Linux x64 (Signal v8.39.3 candidate)
+            target: signal-8.39.3
+            tag: v8.39.3
 
     steps:
       - name: Check out Vesper patchset
