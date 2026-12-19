@@ -58,7 +58,16 @@ def replace_exact(path: Path, old: str, new: str, count: int) -> None:
     path.write_text(original.replace(old, new), encoding="utf-8")
 
 
+def script_extension(checkout: Path) -> str:
+    matches = [ext for ext in ("mjs", "mts")
+               if (checkout / f"scripts/prepare_adhoc_build.{ext}").is_file()]
+    if len(matches) != 1:
+        raise ValueError("Expected exactly one upstream ad hoc build script")
+    return matches[0]
+
+
 def transform_package(checkout: Path, brand: dict[str, str]) -> None:
+    ext = script_extension(checkout)
     path = checkout / "package.json"
     package = read_json(path)
 
@@ -95,13 +104,13 @@ def transform_package(checkout: Path, brand: dict[str, str]) -> None:
     )
     expect(
         scripts["push-strings"],
-        "node scripts/remove-strings.mjs && "
-        "node scripts/extract-info-plist-strings.mjs && "
-        "node scripts/push-strings.mjs",
+        f"node scripts/remove-strings.{ext} && "
+        f"node scripts/extract-info-plist-strings.{ext} && "
+        f"node scripts/push-strings.{ext}",
         "scripts.push-strings",
     )
     scripts["push-strings"] = scripts["push-strings"].replace(
-        "node scripts/extract-info-plist-strings.mjs && ", "", 1
+        f"node scripts/extract-info-plist-strings.{ext} && ", "", 1
     )
     scripts.pop("build:release:mas", None)
     scripts.pop("build:mas-dev", None)
@@ -236,12 +245,13 @@ def transform_strings(checkout: Path) -> None:
 
 
 def transform_channel_scripts(checkout: Path) -> None:
+    ext = script_extension(checkout)
     for name in (
-        "prepare_adhoc_build.mjs",
-        "prepare_alpha_build.mjs",
-        "prepare_axolotl_build.mjs",
-        "prepare_beta_build.mjs",
-        "prepare_staging_build.mjs",
+        f"prepare_adhoc_build.{ext}",
+        f"prepare_alpha_build.{ext}",
+        f"prepare_axolotl_build.{ext}",
+        f"prepare_beta_build.{ext}",
+        f"prepare_staging_build.{ext}",
     ):
         path = checkout / "scripts" / name
         text = path.read_text(encoding="utf-8")
@@ -254,7 +264,7 @@ def transform_channel_scripts(checkout: Path) -> None:
         text = re.sub(r"(?<=')Signal(?=(?: |'))", "Vesper", text)
         path.write_text(text, encoding="utf-8")
 
-    adhoc_path = checkout / "scripts/prepare_adhoc_build.mjs"
+    adhoc_path = checkout / f"scripts/prepare_adhoc_build.{ext}"
     replace_exact(
         adhoc_path,
         "`Signal Adhoc ${formattedDate}.${shortSha}`",
@@ -276,14 +286,15 @@ def transform_channel_scripts(checkout: Path) -> None:
 
 
 def transform_policy_identity(checkout: Path) -> None:
+    ext = script_extension(checkout)
     replacements = (
         ("org.signalapp", "systems.amber.vesper"),
         ("Signal Desktop", "Vesper"),
         ("https://signal.org/", "https://amber.systems/"),
     )
     paths = [
-        checkout / "scripts/gen-policy-files.mjs",
-        checkout / "scripts/ensure-linux-file-permissions.mjs",
+        checkout / f"scripts/gen-policy-files.{ext}",
+        checkout / f"scripts/ensure-linux-file-permissions.{ext}",
         checkout / "ts/util/os/promptOSAuthMain.main.ts",
     ]
     paths.extend((checkout / "build/policy-templates").glob("*.policy"))
@@ -336,6 +347,7 @@ def transform_policy_identity(checkout: Path) -> None:
 
 
 def transform_miscellaneous_identity(checkout: Path) -> None:
+    ext = script_extension(checkout)
     menu_test_path = checkout / "ts/test-node/app/menu_test.node.ts"
     replace_exact(menu_test_path, "'About Signal Desktop'", "'About Vesper'", 2)
     replace_exact(menu_test_path, "'Signal Desktop'", "'Vesper'", 1)
@@ -398,7 +410,7 @@ def transform_miscellaneous_identity(checkout: Path) -> None:
         1,
     )
     replace_exact(
-        checkout / "scripts/generate-acknowledgments.mjs",
+        checkout / f"scripts/generate-acknowledgments.{ext}",
         "'Signal Desktop makes use of the following open source projects.'",
         "'Vesper makes use of the following open source projects.'",
         1,
@@ -410,19 +422,19 @@ def transform_miscellaneous_identity(checkout: Path) -> None:
         1,
     )
     replace_exact(
-        checkout / "scripts/symbolicate-crash-report.mjs",
+        checkout / f"scripts/symbolicate-crash-report.{ext}",
         "filename.startsWith('signal-desktop-')",
         "filename.startsWith('vesper-desktop-')",
         1,
     )
     replace_exact(
-        checkout / "scripts/symbolicate-crash-report.mjs",
+        checkout / f"scripts/symbolicate-crash-report.{ext}",
         "filename.startsWith('Signal')",
         "filename.startsWith('Vesper')",
         1,
     )
     replace_exact(
-        checkout / "scripts/test-release.mjs",
+        checkout / f"scripts/test-release.{ext}",
         "const tmpApp = join(tmpFolder, 'Signal');",
         "const tmpApp = join(tmpFolder, 'Vesper');",
         1,
@@ -489,9 +501,9 @@ def transform_miscellaneous_identity(checkout: Path) -> None:
         checkout / "build/entitlements.mas.inherit.plist",
         checkout / "build/entitlements.mas.plist",
         checkout / "scripts/build-mas-dev.sh",
-        checkout / "scripts/extract-info-plist-strings.mjs",
-        checkout / "scripts/prepare_mas_build.mjs",
-        checkout / "scripts/sign-mas-installer.mjs",
+        checkout / f"scripts/extract-info-plist-strings.{ext}",
+        checkout / f"scripts/prepare_mas_build.{ext}",
+        checkout / f"scripts/sign-mas-installer.{ext}",
     ):
         path.unlink()
 
@@ -508,7 +520,9 @@ def transform_registration_identity(checkout: Path) -> None:
         # v8.34 moves the install logo into Axo. Keep its positioning wrapper,
         # but use the existing owned Vesper artwork rather than Signal's paths.
         install = checkout / "ts/components/installScreen/InstallScreenSignalLogo.dom.tsx"
-        replace_exact(install, "import { AxoBrand } from '../../axo/AxoBrand.dom.tsx';\n", "", 1)
+        module = ("@signalapp/axo/AxoBrand" if "'@signalapp/axo/AxoBrand'" in install.read_text(encoding="utf-8")
+                  else "../../axo/AxoBrand.dom.tsx")
+        replace_exact(install, f"import {{ AxoBrand }} from '{module}';\n", "", 1)
         replace_exact(install, '<AxoBrand.LogoAndWordMark maxWidth={112} />',
                       '\n'.join(('<img', '        src="images/vesper-logo-and-wordmark.svg"',
                                  '        width={112}', '        alt="Vesper"', '      />')), 1)

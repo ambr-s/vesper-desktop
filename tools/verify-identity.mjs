@@ -88,8 +88,16 @@ expect(
   "registration captcha URL",
 );
 
+const scripts = await readdir(path.join(checkout, "scripts"));
+const extensions = ["mjs", "mts"].filter(ext =>
+  scripts.includes(`prepare_adhoc_build.${ext}`),
+);
+if (extensions.length !== 1) {
+  throw new Error("Expected exactly one upstream ad hoc build script");
+}
+const [ext] = extensions;
 const adhocBuildScript = await readFile(
-  path.join(checkout, "scripts/prepare_adhoc_build.mjs"),
+  path.join(checkout, `scripts/prepare_adhoc_build.${ext}`),
   { encoding: "utf8" },
 );
 for (const expected of [
@@ -304,12 +312,12 @@ const identitySourceChecks = [
     "const appName = 'Signal'",
   ],
   [
-    "scripts/generate-acknowledgments.mjs",
+    `scripts/generate-acknowledgments.${ext}`,
     "'Vesper makes use of the following open source projects.'",
     "'Signal Desktop makes use of the following open source projects.'",
   ],
   [
-    "scripts/test-release.mjs",
+    `scripts/test-release.${ext}`,
     "const tmpApp = join(tmpFolder, 'Vesper');",
     "const tmpApp = join(tmpFolder, 'Signal');",
   ],
@@ -327,7 +335,7 @@ for (const [relativePath, expected, forbidden] of identitySourceChecks) {
 }
 
 const symbolicateSource = await readFile(
-  path.join(checkout, "scripts/symbolicate-crash-report.mjs"),
+  path.join(checkout, `scripts/symbolicate-crash-report.${ext}`),
   { encoding: "utf8" },
 );
 for (const expected of [
